@@ -96,6 +96,7 @@ jobs:
 
       - name: Upload debug APK and AAB
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: android-debug-builds
           path: |
