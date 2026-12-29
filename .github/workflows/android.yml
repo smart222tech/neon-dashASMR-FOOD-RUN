@@ -5,6 +5,8 @@ name: Android Debug Build
 # (triggered by v* tags) to avoid duplicate releases.
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   pull_request:
     branches: [main]
@@ -13,7 +15,7 @@ on:
       - ".github/workflows/android*.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   GODOT_VERSION: "4.3"
@@ -71,16 +73,49 @@ jobs:
       - name: Import project
         run: ./godot --headless --path . --import || true
 
+      - name: Stamp unique Android version code
+        run: |
+          set -euo pipefail
+          APP_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          sed -i -E "s|^version/code=[0-9]+|version/code=${APP_VERSION_CODE}|" export_presets.cfg
+
       - name: Build debug APK
         run: |
           set -euo pipefail
           mkdir -p export
           ./godot --headless --path . --install-android-build-template \
             --export-debug "${EXPORT_PRESET}" export/neon-dash-debug.apk
+          test -s export/neon-dash-debug.apk
 
-      - name: Upload debug APK
+      - name: Build debug AAB
+        run: |
+          set -euo pipefail
+          sed -i -E 's|^gradle_build/export_format=[0-9]+|gradle_build/export_format=1|' export_presets.cfg
+          ./godot --headless --path . --export-debug "${EXPORT_PRESET}" export/neon-dash-debug.aab
+          test -s export/neon-dash-debug.aab
+
+      - name: Upload debug APK and AAB
         uses: actions/upload-artifact@v4
         with:
-          name: android-debug-apk
-          path: export/*.apk
-          if-no-files-found: warn
+          name: android-debug-builds
+          path: |
+            export/neon-dash-debug.apk
+            export/neon-dash-debug.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish debug APK and AAB to GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug-build-${{ github.run_number }}
+          name: Neon Dash — Debug Build ${{ github.run_number }}
+          prerelease: true
+          body: |
+            Automated debug APK and AAB from commit ${{ github.sha }}.
+            These are for testing. Production releases remain on the signed v* release workflow.
+          files: |
+            export/neon-dash-debug.apk
+            export/neon-dash-debug.aab
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
